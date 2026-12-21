@@ -154,6 +154,14 @@ export default function ProjectsPage() {
   const [form, setForm] = useState<ProjectForm>(blankForm);
   const [formError, setFormError] = useState("");
 
+  useEffect(() => {
+    const mobileLayout = window.matchMedia("(max-width: 850px)");
+    const syncLayout = () => setView(mobileLayout.matches ? "grid" : "table");
+    syncLayout();
+    mobileLayout.addEventListener("change", syncLayout);
+    return () => mobileLayout.removeEventListener("change", syncLayout);
+  }, []);
+
   const activeProjects = projects.filter((project) => !project.archivedAt);
   const archivedProjects = projects.filter((project) => project.archivedAt);
 

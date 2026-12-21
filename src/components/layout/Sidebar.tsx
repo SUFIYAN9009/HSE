@@ -1,6 +1,8 @@
 
 "use client";
 
+import { useEffect } from "react";
+
 import {
   Activity,
   AlertTriangle,
@@ -75,7 +77,8 @@ const navigation: NavigationGroup[] = [
       { label: "Documents", icon: FileText },
       { label: "Inductions", icon: Shield },
       { label: "Attendance", icon: Clock3 },
-      { label: "Shifts & Overtime", icon: CalendarDays },
+      { label: "Shifts", icon: CalendarDays },
+      { label: "Overtime", icon: Clock3 },
       { label: "Approvals", icon: ClipboardCheck },
     ],
   },
@@ -96,6 +99,23 @@ export default function Sidebar({
   mobileOpen,
   setMobileOpen,
 }: SidebarProps) {
+  useEffect(() => {
+    if (!mobileOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setMobileOpen(false);
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [mobileOpen, setMobileOpen]);
+
   const handleNavigation = (page: string) => {
     setActivePage(page);
     setMobileOpen(false);
@@ -113,13 +133,32 @@ export default function Sidebar({
       )}
 
       <aside
+        id="hse-main-navigation"
         className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}
         aria-label="Main navigation"
       >
         <div className="sidebar-header">
           <div className="brand">
             <div className="brand-mark">
-              <ShieldCheck size={22} strokeWidth={2.1} />
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 48 48"
+                width="40"
+                height="40"
+                fill="none"
+              >
+                <path
+                  d="M24 3.5 43 10.4v13.2c0 10.2-7.3 17.2-19 21.2C12.3 40.8 5 33.8 5 23.6V10.4L24 3.5Z"
+                  fill="#17345f"
+                />
+                <path
+                  d="m14.2 24.1 6.5 6.4 13.3-13.1"
+                  stroke="#46c6ae"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </div>
 
             <div className="brand-copy">

@@ -20,6 +20,7 @@ type TopbarProps = {
 
 export default function Topbar({
   activePage,
+  mobileOpen,
   setMobileOpen,
 }: TopbarProps) {
   const [searchValue, setSearchValue] = useState("");
@@ -32,6 +33,8 @@ export default function Topbar({
           className="mobile-menu-button"
           onClick={() => setMobileOpen(true)}
           aria-label="Open navigation menu"
+          aria-expanded={mobileOpen}
+          aria-controls="hse-main-navigation"
         >
           <Menu size={20} />
         </button>
