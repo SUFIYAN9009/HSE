@@ -1,0 +1,219 @@
+
+"use client";
+
+import {
+  Activity,
+  AlertTriangle,
+  BookOpen,
+  BriefcaseBusiness,
+  Building2,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  ClipboardCheck,
+  ClipboardList,
+  Clock3,
+  FileText,
+  FolderKanban,
+  HardHat,
+  LayoutDashboard,
+  Settings,
+  Shield,
+  ShieldCheck,
+  Users,
+  X,
+} from "lucide-react";
+
+import type { LucideIcon } from "lucide-react";
+
+type NavigationItem = {
+  label: string;
+  icon: LucideIcon;
+};
+
+type NavigationGroup = {
+  title: string;
+  items: NavigationItem[];
+};
+
+type SidebarProps = {
+  activePage: string;
+  setActivePage: (page: string) => void;
+  mobileOpen: boolean;
+  setMobileOpen: (open: boolean) => void;
+};
+
+const navigation: NavigationGroup[] = [
+  {
+    title: "WORKSPACE",
+    items: [
+      { label: "Dashboard", icon: LayoutDashboard },
+      { label: "Projects", icon: FolderKanban },
+      { label: "Companies", icon: Building2 },
+      { label: "Employees", icon: Users },
+      { label: "Contractors", icon: HardHat },
+      { label: "Suppliers", icon: BriefcaseBusiness },
+    ],
+  },
+  {
+    title: "HEALTH & SAFETY",
+    items: [
+      { label: "Incidents", icon: AlertTriangle },
+      { label: "Near Misses", icon: Activity },
+      { label: "Safety Observations", icon: ClipboardList },
+      { label: "Inspections", icon: ShieldCheck },
+      { label: "Toolbox Talks", icon: HardHat },
+      { label: "OJT & Training", icon: BookOpen },
+      { label: "Investigations", icon: ClipboardCheck },
+      { label: "Corrective Actions", icon: CheckCircle2 },
+      { label: "Non-Conformance", icon: FileText },
+    ],
+  },
+  {
+    title: "OPERATIONS",
+    items: [
+      { label: "Documents", icon: FileText },
+      { label: "Inductions", icon: Shield },
+      { label: "Attendance", icon: Clock3 },
+      { label: "Shifts & Overtime", icon: CalendarDays },
+      { label: "Approvals", icon: ClipboardCheck },
+    ],
+  },
+  {
+    title: "MANAGEMENT",
+    items: [
+      { label: "Reports", icon: ClipboardList },
+      { label: "Analytics", icon: Activity },
+      { label: "Audit Logs", icon: FileText },
+      { label: "Settings", icon: Settings },
+    ],
+  },
+];
+
+export default function Sidebar({
+  activePage,
+  setActivePage,
+  mobileOpen,
+  setMobileOpen,
+}: SidebarProps) {
+  const handleNavigation = (page: string) => {
+    setActivePage(page);
+    setMobileOpen(false);
+  };
+
+  return (
+    <>
+      {mobileOpen && (
+        <button
+          type="button"
+          className="sidebar-overlay"
+          aria-label="Close navigation"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+
+      <aside
+        className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}
+        aria-label="Main navigation"
+      >
+        <div className="sidebar-header">
+          <div className="brand">
+            <div className="brand-mark">
+              <ShieldCheck size={22} strokeWidth={2.1} />
+            </div>
+
+            <div className="brand-copy">
+              <h1>
+                Safeguard<span>.</span>
+              </h1>
+              <p>HEALTH · SAFETY · ENVIRONMENT</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="mobile-close"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close sidebar"
+          >
+            <X size={19} />
+          </button>
+        </div>
+
+        <div className="sidebar-workspace">
+          <span className="sidebar-section-label">WORKSPACE</span>
+
+          <div className="workspace-switcher">
+            <div className="workspace-icon">
+              <BriefcaseBusiness size={17} strokeWidth={1.9} />
+            </div>
+
+            <div className="workspace-copy">
+              <span>Company account</span>
+              <strong>Acme Construction</strong>
+            </div>
+
+            <ChevronDown
+              className="workspace-chevron"
+              size={16}
+              strokeWidth={1.8}
+            />
+          </div>
+        </div>
+
+        <nav className="sidebar-nav" aria-label="Application sections">
+          {navigation.map((group) => (
+            <div className="nav-group" key={group.title}>
+              <p className="nav-heading">{group.title}</p>
+
+              <div className="nav-items">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = activePage === item.label;
+
+                  return (
+                    <button
+                      type="button"
+                      key={item.label}
+                      className={`nav-item ${active ? "active" : ""}`}
+                      onClick={() => handleNavigation(item.label)}
+                      aria-current={active ? "page" : undefined}
+                    >
+                      <Icon
+                        size={17}
+                        strokeWidth={active ? 2.1 : 1.8}
+                        className="nav-item-icon"
+                      />
+
+                      <span>{item.label}</span>
+
+                      {active && (
+                        <span className="nav-active-indicator" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div className="sidebar-footer-label">
+            <Shield size={15} />
+            <span>HSE MANAGEMENT SYSTEM</span>
+          </div>
+
+          <div className="sidebar-profile">
+            <div className="avatar">SA</div>
+
+            <div className="profile-copy">
+              <strong>Safety Admin</strong>
+              <span>Administrator</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+}
