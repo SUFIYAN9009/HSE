@@ -43,6 +43,8 @@ type SidebarProps = {
   setActivePage: (page: string) => void;
   mobileOpen: boolean;
   setMobileOpen: (open: boolean) => void;
+  userEmail?: string;
+  platformAdmin?: boolean;
 };
 
 const navigation: NavigationGroup[] = [
@@ -98,6 +100,8 @@ export default function Sidebar({
   setActivePage,
   mobileOpen,
   setMobileOpen,
+  userEmail,
+  platformAdmin = false,
 }: SidebarProps) {
   useEffect(() => {
     if (!mobileOpen) return;
@@ -120,6 +124,10 @@ export default function Sidebar({
     setActivePage(page);
     setMobileOpen(false);
   };
+
+  const visibleNavigation = platformAdmin
+    ? [...navigation, { title: "ADMINISTRATION", items: [{ label: "Company & Access", icon: ShieldCheck }] }]
+    : navigation;
 
   return (
     <>
@@ -201,7 +209,7 @@ export default function Sidebar({
         </div>
 
         <nav className="sidebar-nav" aria-label="Application sections">
-          {navigation.map((group) => (
+          {visibleNavigation.map((group) => (
             <div className="nav-group" key={group.title}>
               <p className="nav-heading">{group.title}</p>
 
@@ -247,8 +255,8 @@ export default function Sidebar({
             <div className="avatar">SA</div>
 
             <div className="profile-copy">
-              <strong>Safety Admin</strong>
-              <span>Administrator</span>
+              <strong>{userEmail ?? "Safety Admin"}</strong>
+              <span>{userEmail ? "Authenticated account" : "Administrator"}</span>
             </div>
           </div>
         </div>

@@ -2,28 +2,42 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 
 import {
   Bell,
   ChevronDown,
   Command,
   Menu,
+  LogOut,
   Search,
   UserRound,
 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
 type TopbarProps = {
   activePage: string;
   mobileOpen: boolean;
   setMobileOpen: (open: boolean) => void;
+  userEmail?: string;
 };
 
 export default function Topbar({
   activePage,
   mobileOpen,
   setMobileOpen,
+  userEmail,
 }: TopbarProps) {
   const [searchValue, setSearchValue] = useState("");
+  const router = useRouter();
+
+  async function signOut() {
+    if (!userEmail) return;
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    router.replace("/login");
+    router.refresh();
+  }
 
   return (
     <header className="topbar">
@@ -82,24 +96,31 @@ export default function Topbar({
 
         <div className="topbar-divider" />
 
-        <button
-          type="button"
-          className="topbar-user"
-          aria-label="Administrator profile"
-          disabled
-          title="Profile menu is not implemented yet"
-        >
-          <div className="topbar-avatar">
-            <UserRound size={17} />
-          </div>
+        <div className="topbar-account">
+          <button
+            type="button"
+            className="topbar-user"
+            aria-label={userEmail ? `Signed in as ${userEmail}` : "Administrator profile"}
+            disabled={!userEmail}
+          >
+            <div className="topbar-avatar">
+              <UserRound size={17} />
+            </div>
 
-          <div className="topbar-user-copy">
-            <strong>Safety Admin</strong>
-            <span>Administrator</span>
-          </div>
+            <div className="topbar-user-copy">
+              <strong>{userEmail ?? "Safety Admin"}</strong>
+              <span>{userEmail ? "Authenticated account" : "Administrator"}</span>
+            </div>
 
-          <ChevronDown size={15} className="topbar-user-chevron" />
-        </button>
+            {!userEmail && <ChevronDown size={15} className="topbar-user-chevron" />}
+          </button>
+          {userEmail && (
+            <button type="button" className="topbar-signout" onClick={signOut}>
+              <LogOut size={15} />
+              <span>Sign out</span>
+            </button>
+          )}
+        </div>
       </div>
     </header>
   );

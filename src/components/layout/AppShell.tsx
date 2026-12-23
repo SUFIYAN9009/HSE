@@ -16,8 +16,9 @@ import NearMissesPage from "@/features/near-misses/NearMissesPage";
 import SafetyObservationsPage from "@/features/safety-observations/SafetyObservationsPage";
 import HseOperationsPage, { type HseModuleKey } from "@/features/hse-operations/HseOperationsPage";
 import ManagementPage, { type ManagementModuleKey } from "@/features/management/ManagementPage";
+import AccessAdminPage from "@/features/access/AccessAdminPage";
 
-export default function AppShell() {
+export default function AppShell({ userEmail, platformAdmin = false }: { userEmail?: string; platformAdmin?: boolean }) {
   const [activePage, setActivePage] = useState("Dashboard");
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -28,10 +29,12 @@ export default function AppShell() {
         setActivePage={setActivePage}
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}
+        userEmail={userEmail}
+        platformAdmin={platformAdmin}
       />
 
       <main className="main-area">
-        <Topbar activePage={activePage} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} />
+        <Topbar activePage={activePage} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} userEmail={userEmail} />
 
         <div className="page-content">
           {activePage === "Dashboard" ? (
@@ -56,6 +59,8 @@ export default function AppShell() {
             <HseOperationsPage key={activePage} module={activePage as HseModuleKey} />
           ) : ["Reports", "Analytics", "Audit Logs", "Settings"].includes(activePage) ? (
             <ManagementPage key={activePage} module={activePage as ManagementModuleKey} />
+          ) : activePage === "Company & Access" && platformAdmin ? (
+            <AccessAdminPage />
           ) : (
             <section className="module-preview" aria-labelledby="module-preview-title">
               <div className="module-preview-icon"><HardHat size={23} /></div>

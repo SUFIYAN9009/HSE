@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   Archive,
   ArrowDownUp,
@@ -24,11 +24,14 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
-type ProjectStatus = "Active" | "Planning" | "Completed" | "On Hold";
+type ProjectStatus = "Active" | "Planning" | "Completed" | "On Hold" | "Archived";
 type StatusFilter = "All projects" | ProjectStatus;
 type Project = {
   id: string;
+  companyId: string;
+  company: string;
   name: string;
   code: string;
   location: string;
@@ -39,65 +42,7 @@ type Project = {
   status: ProjectStatus;
   archivedAt?: string;
 };
-type ProjectForm = Omit<Project, "id" | "archivedAt">;
-
-const demoProjects: Project[] = [
-  {
-    id: "demo-01",
-    name: "Northstar Medical Centre",
-    code: "PRJ-0248",
-    location: "Abu Dhabi, UAE",
-    manager: "Amina Rahman",
-    client: "Northstar Health Group",
-    startDate: "2026-02-10",
-    endDate: "2027-08-30",
-    status: "Active",
-  },
-  {
-    id: "demo-02",
-    name: "Harbour Logistics Phase II",
-    code: "PRJ-0246",
-    location: "Dubai, UAE",
-    manager: "Daniel Mensah",
-    client: "Harbour Industrial Co.",
-    startDate: "2026-04-01",
-    endDate: "2027-01-15",
-    status: "Active",
-  },
-  {
-    id: "demo-03",
-    name: "Cedar Heights Residences",
-    code: "PRJ-0251",
-    location: "Sharjah, UAE",
-    manager: "Sara Nasser",
-    client: "Cedar Development",
-    startDate: "2026-07-01",
-    endDate: "2028-03-31",
-    status: "Planning",
-  },
-  {
-    id: "demo-04",
-    name: "Al Noor School Extension",
-    code: "PRJ-0237",
-    location: "Al Ain, UAE",
-    manager: "Omar Khalid",
-    client: "Al Noor Education",
-    startDate: "2025-03-12",
-    endDate: "2026-10-20",
-    status: "Completed",
-  },
-  {
-    id: "demo-05",
-    name: "East District Utilities Upgrade",
-    code: "PRJ-0242",
-    location: "Abu Dhabi, UAE",
-    manager: "Leila Haddad",
-    client: "City Infrastructure Dept.",
-    startDate: "2025-12-05",
-    endDate: "2027-05-18",
-    status: "On Hold",
-  },
-];
+type ProjectForm = Omit<Project, "id" | "companyId" | "company" | "archivedAt">;
 
 const statusFilters: StatusFilter[] = [
   "All projects",
@@ -141,7 +86,14 @@ function statusClass(status: ProjectStatus) {
 }
 
 export default function ProjectsPage() {
-  const [projects, setProjects] = useState<Project[]>(demoProjects);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState("");
+  const [canManageProjects, setCanManageProjects] = useState(false);
+  const [platformAdmin, setPlatformAdmin] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("All projects");
   const [showArchived, setShowArchived] = useState(false);
@@ -154,6 +106,67 @@ export default function ProjectsPage() {
   const [form, setForm] = useState<ProjectForm>(blankForm);
   const [formError, setFormError] = useState("");
 
+  const loadProjects = useCallback(async (companyId?: string) => {
+    setLoadError("");
+    try {
+      const supabase = createClient();
+      const [{ data: admin, error: adminError }, { data: userResult, error: userError }] = await Promise.all([
+        supabase.rpc("is_platform_admin"),
+        supabase.auth.getUser(),
+      ]);
+      if (adminError || userError || !userResult.user) throw new Error("Sign in again to load the project directory.");
+
+      const [companyResult, membershipResult, projectResult] = await Promise.all([
+        supabase.from("companies").select("id,name").eq("is_active", true).order("name"),
+        supabase.from("company_memberships").select("company_id,role,can_access_all_projects").eq("user_id", userResult.user.id).eq("is_active", true),
+        supabase.from("projects").select("id,company_id,code,name,location,client_name,manager_name,status,start_date,end_date,archived_at,companies(name)").order("start_date", { ascending: false, nullsFirst: false }),
+      ]);
+      const failure = companyResult.error ?? membershipResult.error ?? projectResult.error;
+      if (failure) throw new Error("Project records could not be loaded. Check your company and project access.");
+
+      const nextCompanies = (companyResult.data ?? []) as { id: string; name: string }[];
+      const memberships = (membershipResult.data ?? []) as { company_id: string; role: string; can_access_all_projects: boolean }[];
+      const adminAccess = admin === true;
+      const nextCompanyId = companyId && nextCompanies.some((item) => item.id === companyId)
+        ? companyId
+        : (selectedCompanyId && nextCompanies.some((item) => item.id === selectedCompanyId) ? selectedCompanyId : nextCompanies[0]?.id ?? "");
+
+      setCompanies(nextCompanies);
+      setSelectedCompanyId(nextCompanyId);
+      setPlatformAdmin(adminAccess);
+      setCanManageProjects(adminAccess || memberships.some((item) => item.company_id === nextCompanyId && item.role === "hse_manager" && item.can_access_all_projects));
+      setProjects((projectResult.data ?? []).map((row: unknown) => {
+        const project = row as unknown as {
+          id: string; company_id: string; code: string; name: string; location: string | null;
+          client_name: string | null; manager_name: string | null; status: string;
+          start_date: string | null; end_date: string | null; archived_at: string | null;
+          companies: { name: string } | { name: string }[] | null;
+        };
+        const companyName = Array.isArray(project.companies) ? project.companies[0]?.name : project.companies?.name;
+        const status: ProjectStatus = project.status === "planning" ? "Planning"
+          : project.status === "completed" ? "Completed"
+            : project.status === "on_hold" ? "On Hold"
+              : project.status === "archived" ? "Archived" : "Active";
+        return {
+          id: project.id, companyId: project.company_id, company: companyName ?? "Company",
+          code: project.code, name: project.name, location: project.location ?? "",
+          manager: project.manager_name ?? "Not assigned", client: project.client_name ?? "Not set",
+          startDate: project.start_date ?? "", endDate: project.end_date ?? "", status,
+          archivedAt: project.archived_at ?? undefined,
+        };
+      }));
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "The project directory could not be loaded.");
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedCompanyId]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadProjects(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadProjects]);
+
   useEffect(() => {
     const mobileLayout = window.matchMedia("(max-width: 850px)");
     const syncLayout = () => setView(mobileLayout.matches ? "grid" : "table");
@@ -162,25 +175,24 @@ export default function ProjectsPage() {
     return () => mobileLayout.removeEventListener("change", syncLayout);
   }, []);
 
-  const activeProjects = projects.filter((project) => !project.archivedAt);
-  const archivedProjects = projects.filter((project) => project.archivedAt);
+  const companyProjects = projects.filter((project) => project.companyId === selectedCompanyId);
+  const activeProjects = companyProjects.filter((project) => !project.archivedAt);
+  const archivedProjects = companyProjects.filter((project) => project.archivedAt);
 
-  const visibleProjects = useMemo(() => {
-    const needle = search.trim().toLocaleLowerCase();
-    return projects
-      .filter((project) => Boolean(project.archivedAt) === showArchived)
-      .filter((project) => statusFilter === "All projects" || project.status === statusFilter)
-      .filter((project) =>
-        [project.name, project.code, project.location, project.manager, project.client]
-          .join(" ")
-          .toLocaleLowerCase()
-          .includes(needle),
-      )
-      .sort((a, b) => {
-        const byDate = a.startDate.localeCompare(b.startDate);
-        return sortNewest ? -byDate : byDate;
-      });
-  }, [projects, search, showArchived, sortNewest, statusFilter]);
+  const needle = search.trim().toLocaleLowerCase();
+  const visibleProjects = companyProjects
+    .filter((project) => Boolean(project.archivedAt) === showArchived)
+    .filter((project) => statusFilter === "All projects" || project.status === statusFilter)
+    .filter((project) =>
+      [project.name, project.code, project.location, project.manager, project.client]
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(needle),
+    )
+    .sort((a, b) => {
+      const byDate = a.startDate.localeCompare(b.startDate);
+      return sortNewest ? -byDate : byDate;
+    });
 
   const counts = {
     total: activeProjects.length,
@@ -219,7 +231,7 @@ export default function ProjectsPage() {
       client: project.client,
       startDate: project.startDate,
       endDate: project.endDate,
-      status: project.status,
+      status: project.status === "Archived" ? "Planning" : project.status,
     });
     setSelectedProject(null);
     setFormError("");
@@ -233,7 +245,7 @@ export default function ProjectsPage() {
     setFormError("");
   }
 
-  function saveProject(event: FormEvent<HTMLFormElement>) {
+  async function saveProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError("");
     const clean = {
@@ -253,30 +265,55 @@ export default function ProjectsPage() {
       setFormError("The expected completion date must be after the start date.");
       return;
     }
-    if (projects.some((project) => project.code.toLowerCase() === clean.code.toLowerCase() && project.id !== editingId)) {
+    if (companyProjects.some((project) => project.code.toLowerCase() === clean.code.toLowerCase() && project.id !== editingId)) {
       setFormError("That project code is already in use. Choose a unique code.");
       return;
     }
 
-    if (editingId) {
-      setProjects((current) => current.map((project) => project.id === editingId ? { ...project, ...clean } : project));
-    } else {
-      setProjects((current) => [{ id: crypto.randomUUID(), ...clean }, ...current]);
+    if (!selectedCompanyId) {
+      setFormError("Select a company before saving this project.");
+      return;
     }
+    setSaving(true);
+    const supabase = createClient();
+    const { error } = await supabase.rpc("save_project", {
+      p_company_id: selectedCompanyId,
+      p_project_id: editingId,
+      p_code: clean.code,
+      p_name: clean.name,
+      p_location: clean.location,
+      p_client_name: clean.client,
+      p_manager_name: clean.manager,
+      p_status: clean.status === "On Hold" ? "on_hold" : clean.status.toLowerCase(),
+      p_start_date: clean.startDate || null,
+      p_end_date: clean.endDate || null,
+    });
+    setSaving(false);
+    if (error) {
+      setFormError(error.code === "23505" ? "That project code is already in use for this company." : error.message);
+      return;
+    }
+    await loadProjects(selectedCompanyId);
     closeForm();
   }
 
-  function archiveProject() {
+  async function archiveProject() {
     if (!archiveCandidate) return;
-    setProjects((current) => current.map((project) =>
-      project.id === archiveCandidate.id ? { ...project, archivedAt: new Date().toISOString() } : project,
-    ));
+    setSaving(true);
+    const { error } = await createClient().rpc("set_project_archived", { p_project_id: archiveCandidate.id, p_archived: true });
+    setSaving(false);
+    if (error) { setLoadError(error.message); return; }
+    await loadProjects(selectedCompanyId);
     setArchiveCandidate(null);
     setSelectedProject(null);
   }
 
-  function restoreProject(project: Project) {
-    setProjects((current) => current.map((item) => item.id === project.id ? { ...item, archivedAt: undefined } : item));
+  async function restoreProject(project: Project) {
+    setSaving(true);
+    const { error } = await createClient().rpc("set_project_archived", { p_project_id: project.id, p_archived: false });
+    setSaving(false);
+    if (error) { setLoadError(error.message); return; }
+    await loadProjects(selectedCompanyId);
   }
 
   return (
@@ -289,19 +326,19 @@ export default function ProjectsPage() {
               <h2>Project portfolio</h2>
               <p>Keep every construction project, team and timeline in one place.</p>
             </div>
-            <span className="hse-project-company"><Building2 size={15} /> Acme Construction <ChevronDown size={14} /></span>
+            <label className="hse-project-company"><Building2 size={15} /><select aria-label="Project company" value={selectedCompanyId} disabled={loading || companies.length === 0} onChange={(event) => { setSelectedProject(null); setSelectedCompanyId(event.target.value); }}>{companies.length === 0 ? <option value="">No company access</option> : companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}</select><ChevronDown size={14} /></label>
           </div>
         </div>
-        <button type="button" className="hse-project-primary" onClick={openCreate}>
+        <button type="button" className="hse-project-primary" onClick={openCreate} disabled={loading || !canManageProjects || !selectedCompanyId}>
           <Plus size={17} /> New project
         </button>
       </section>
 
-      <section className="hse-project-preview-note" aria-label="Preview data notice">
+      {(loadError || (!loading && !canManageProjects && Boolean(selectedCompanyId))) && <section className="hse-project-preview-note" role={loadError ? "alert" : "status"}>
         <span className="hse-project-preview-icon"><CircleDot size={16} /></span>
-        <div><strong>Preview workspace</strong><span>Example projects are shown for review. Changes are temporary until database access is connected.</span></div>
-        <span className="hse-project-preview-tag">DEMO DATA</span>
-      </section>
+        <div><strong>{loadError ? "Project data unavailable" : "Read-only project access"}</strong><span>{loadError || "A company HSE manager with all-project access can create, edit, archive and restore projects."}</span></div>
+      </section>}
+      {!loading && companies.length === 0 && <section className="hse-project-preview-note" role="status"><span className="hse-project-preview-icon"><CircleDot size={16} /></span><div><strong>No company workspace is available</strong><span>{platformAdmin ? "Create a company from Company & Access, then return here to add projects." : "Ask your company administrator to grant you company or project access."}</span></div></section>}
 
       <section className="hse-project-metrics" aria-label="Project summary">
         <article className="hse-project-metric hse-project-metric-total">
@@ -350,7 +387,7 @@ export default function ProjectsPage() {
           </div>
         </div>
 
-        {visibleProjects.length === 0 ? (
+        {loading ? <div className="hse-project-empty"><div><FolderKanban size={23} /></div><h4>Loading projects</h4><p>Checking your company and project access…</p></div> : visibleProjects.length === 0 ? (
           <div className="hse-project-empty">
             <div><FolderKanban size={23} /></div>
             <h4>{search || statusFilter !== "All projects" ? "No projects match these filters" : showArchived ? "No archived projects" : "Your project register is ready"}</h4>
@@ -368,7 +405,7 @@ export default function ProjectsPage() {
                   <td><span className="hse-project-manager"><span>{initials(project.manager)}</span>{project.manager}</span></td>
                   <td><span className="hse-project-dates"><CalendarDays size={14} /><span>{formatDate(project.startDate)}<small>to {formatDate(project.endDate)}</small></span></span></td>
                   <td><span className={statusClass(project.status)}><i />{project.status}</span></td>
-                  <td><div className="hse-project-row-actions"><button type="button" aria-label={`View ${project.name}`} onClick={() => setSelectedProject(project)}><ArrowUpRight size={16} /></button>{showArchived ? <button type="button" aria-label={`Restore ${project.name}`} onClick={() => restoreProject(project)}><Check size={16} /></button> : <button type="button" aria-label={`More actions for ${project.name}`} onClick={() => setSelectedProject(project)}><MoreHorizontal size={17} /></button>}</div></td>
+                  <td><div className="hse-project-row-actions"><button type="button" aria-label={`View ${project.name}`} onClick={() => setSelectedProject(project)}><ArrowUpRight size={16} /></button>{showArchived ? canManageProjects && <button type="button" aria-label={`Restore ${project.name}`} disabled={saving} onClick={() => void restoreProject(project)}><Check size={16} /></button> : <button type="button" aria-label={`More actions for ${project.name}`} onClick={() => setSelectedProject(project)}><MoreHorizontal size={17} /></button>}</div></td>
                 </tr>
               ))}</tbody>
             </table>
@@ -388,7 +425,7 @@ export default function ProjectsPage() {
         {visibleProjects.length > 0 && <div className="hse-project-register-foot"><span>Showing <strong>{visibleProjects.length}</strong> of <strong>{showArchived ? archivedProjects.length : counts.total}</strong> projects</span><span><ShieldCheck size={14} /> Project access follows company membership</span></div>}
       </section>
 
-      <footer className="hse-projects-footer"><span>Safeguard <i>·</i> HSE Management System</span><span><span /> Project records are preview data</span></footer>
+      <footer className="hse-projects-footer"><span>Safeguard <i>·</i> HSE Management System</span><span><span /> Project data is protected by company access rules</span></footer>
 
       {showForm && (
         <div className="hse-project-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeForm(); }}>
@@ -411,7 +448,7 @@ export default function ProjectsPage() {
                 {formError && <div className="hse-project-form-error" role="alert">{formError}</div>}
                 <p className="hse-project-form-hint"><ShieldCheck size={15} /> Project access and team assignments can be configured after creation.</p>
               </div>
-              <footer className="hse-project-modal-actions"><button type="button" className="hse-project-secondary" onClick={closeForm}>Cancel</button><button type="submit" className="hse-project-primary">{editingId ? <><Check size={16} /> Save changes</> : <><Plus size={16} /> Create project</>}</button></footer>
+              <footer className="hse-project-modal-actions"><button type="button" className="hse-project-secondary" onClick={closeForm}>Cancel</button><button type="submit" className="hse-project-primary" disabled={saving}>{editingId ? <><Check size={16} /> Save changes</> : <><Plus size={16} /> Create project</>}</button></footer>
             </form>
           </section>
         </div>
@@ -421,8 +458,8 @@ export default function ProjectsPage() {
         <div className="hse-project-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedProject(null); }}>
           <section className="hse-project-modal hse-project-detail-modal" role="dialog" aria-modal="true" aria-labelledby="hse-project-detail-title">
             <header className="hse-project-modal-head"><div><span>{selectedProject.code}</span><h3 id="hse-project-detail-title">{selectedProject.name}</h3><p><MapPin size={14} /> {selectedProject.location}</p></div><button type="button" className="hse-project-modal-close" onClick={() => setSelectedProject(null)} aria-label="Close project details"><X size={19} /></button></header>
-            <div className="hse-project-detail-body"><span className={statusClass(selectedProject.status)}><i />{selectedProject.status}</span><div className="hse-project-detail-grid"><div><span>Client</span><strong>{selectedProject.client}</strong></div><div><span>Project manager</span><strong><span className="hse-project-manager"><i>{initials(selectedProject.manager)}</i>{selectedProject.manager}</span></strong></div><div><span>Start date</span><strong>{formatDate(selectedProject.startDate)}</strong></div><div><span>Expected completion</span><strong>{formatDate(selectedProject.endDate)}</strong></div><div><span>Company</span><strong>Acme Construction</strong></div><div><span>Project team</span><strong><Users size={15} /> Assignments managed separately</strong></div></div><div className="hse-project-detail-callout"><ShieldCheck size={17} /><span><strong>Project access</strong>Team members and HSE roles will be assigned through company project permissions.</span></div></div>
-            <footer className="hse-project-modal-actions"><button type="button" className="hse-project-archive-action" onClick={() => { setArchiveCandidate(selectedProject); setSelectedProject(null); }}><Archive size={16} /> Archive project</button><span /><button type="button" className="hse-project-secondary" onClick={() => openEdit(selectedProject)}><Pencil size={15} /> Edit</button><button type="button" className="hse-project-primary" onClick={() => setSelectedProject(null)}>Done</button></footer>
+            <div className="hse-project-detail-body"><span className={statusClass(selectedProject.status)}><i />{selectedProject.status}</span><div className="hse-project-detail-grid"><div><span>Client</span><strong>{selectedProject.client}</strong></div><div><span>Project manager</span><strong><span className="hse-project-manager"><i>{initials(selectedProject.manager)}</i>{selectedProject.manager}</span></strong></div><div><span>Start date</span><strong>{formatDate(selectedProject.startDate)}</strong></div><div><span>Expected completion</span><strong>{formatDate(selectedProject.endDate)}</strong></div><div><span>Company</span><strong>{selectedProject.company}</strong></div><div><span>Project team</span><strong><Users size={15} /> Assignments managed separately</strong></div></div><div className="hse-project-detail-callout"><ShieldCheck size={17} /><span><strong>Project access</strong>Team members and HSE roles are managed through company project permissions.</span></div></div>
+            <footer className="hse-project-modal-actions">{canManageProjects && <button type="button" className="hse-project-archive-action" onClick={() => { setArchiveCandidate(selectedProject); setSelectedProject(null); }}><Archive size={16} /> Archive project</button>}<span />{canManageProjects && <button type="button" className="hse-project-secondary" onClick={() => openEdit(selectedProject)}><Pencil size={15} /> Edit</button>}<button type="button" className="hse-project-primary" onClick={() => setSelectedProject(null)}>Done</button></footer>
           </section>
         </div>
       )}
@@ -430,7 +467,7 @@ export default function ProjectsPage() {
       {archiveCandidate && (
         <div className="hse-project-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setArchiveCandidate(null); }}>
           <section className="hse-project-modal hse-project-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="hse-project-archive-title" aria-describedby="hse-project-archive-description">
-            <div className="hse-project-confirm-icon"><Archive size={20} /></div><h3 id="hse-project-archive-title">Archive this project?</h3><p id="hse-project-archive-description"><strong>{archiveCandidate.name}</strong> will be removed from the active register. You can restore it later from Archived projects.</p><footer className="hse-project-modal-actions"><button type="button" className="hse-project-secondary" onClick={() => setArchiveCandidate(null)}>Keep project</button><button type="button" className="hse-project-primary" onClick={archiveProject}><Archive size={15} /> Archive project</button></footer>
+            <div className="hse-project-confirm-icon"><Archive size={20} /></div><h3 id="hse-project-archive-title">Archive this project?</h3><p id="hse-project-archive-description"><strong>{archiveCandidate.name}</strong> will be removed from the active register. You can restore it later from Archived projects.</p><footer className="hse-project-modal-actions"><button type="button" className="hse-project-secondary" onClick={() => setArchiveCandidate(null)}>Keep project</button><button type="button" className="hse-project-primary" disabled={saving} onClick={() => void archiveProject()}><Archive size={15} /> Archive project</button></footer>
           </section>
         </div>
       )}
